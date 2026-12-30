@@ -18,6 +18,26 @@ def newest_mp4(root):
     return max(files, key=os.path.getmtime) if files else None
 
 
+def _extract_saved_path(stdout):
+    for line in (stdout or "").splitlines()[::-1]:
+        s = line.strip()
+        if s.lower().startswith("saved:"):
+            p = s.split(":", 1)[1].strip()
+            if p:
+                return p
+        if s.startswith("{") and s.endswith("}"):
+            try:
+                d = json.loads(s)
+                p = d.get("video_path") or d.get("path") or d.get("output")
+                if not p and isinstance(d.get("files"), list) and d["files"]:
+                    p = d["files"][0]
+                if p:
+                    return p
+            except Exception:
+                pass
+    return None
+
+
 def run_gflow(cmd, env, out_dir, before):
     print("RUN:", " ".join(cmd), flush=True)
     proc = subprocess.run(cmd, env=env, text=True, capture_output=True)
@@ -25,24 +45,25 @@ def run_gflow(cmd, env, out_dir, before):
         print(proc.stdout)
     if proc.returncode != 0 and proc.stderr:
         print(proc.stderr, file=sys.stderr)
-    # prefer parsing JSON stdout if present
-    video = None
-    for line in (proc.stdout or "").splitlines()[::-1]:
-        line = line.strip()
-        if line.startswith("{") and line.endswith("}"):
-            try:
-                d = json.loads(line)
-                video = d.get("video_path") or d.get("path") or d.get("output")
-                if not video and isinstance(d.get("files"), list) and d["files"]:
-                    video = d["files"][0]
-            except Exception:
-                pass
-            if video:
-                break
-    if not video:
+    video = _extract_saved_path(proc.stdout)
+    if video and not os.path.isabs(video):
+        cwd_candidate = os.path.abspath(video)
+        out_candidate = os.path.abspath(os.path.join(out_dir, os.path.basename(video)))
+        if os.path.exists(cwd_candidate):
+            video = cwd_candidate
+        elif os.path.exists(out_candidate):
+            video = out_candidate
+        else:
+            video = cwd_candidate
+    if not video or not os.path.exists(video):
         after = set(glob.glob(os.path.join(out_dir, "**", "*.mp4"), recursive=True))
-        new = list(after - before)
-        video = max(new, key=os.path.getmtime) if new else newest_mp4(out_dir)
+        after |= set(glob.glob(os.path.join(os.getcwd(), "tmp", "**", "*.mp4"), recursive=True))
+        after |= set(glob.glob(os.path.join(os.getcwd(), "*.mp4"), recursive=True))
+        new = [p for p in (after - before) if os.path.exists(p)]
+        if new:
+            video = max(new, key=os.path.getmtime)
+        else:
+            video = newest_mp4(out_dir) or newest_mp4(os.path.join(os.getcwd(), "tmp")) or newest_mp4(os.getcwd())
     return proc, video
 
 

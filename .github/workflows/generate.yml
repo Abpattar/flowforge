@@ -109,6 +109,11 @@ jobs:
           ls -la "$GFLOW_CLI_HOME" | head -20
           find "$GFLOW_CLI_HOME" -maxdepth 3 -type d | head -20
 
+      - name: Allow Chromium sandbox on runner
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          echo "GFLOW_CLI_BROWSER_VISIBILITY=headless" >> "$GITHUB_ENV"
+
       - name: Resolve job (dispatch or poll Sheet)
         id: job
         env:

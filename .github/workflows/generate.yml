@@ -138,7 +138,21 @@ jobs:
             --aspect "${{ steps.job.outputs.aspect }}" \
             --duration "${{ steps.job.outputs.duration }}" \
             --out-dir "$GFLOW_CLI_OUTPUT_DIR" | tee /tmp/gflow.json
-          VIDEO=$(python -c "import json; d=json.load(open('/tmp/gflow.json')); print(d['video_path'])")
+          VIDEO=$(python3 - <<'PY'
+          import json
+          p=''
+          for line in open('/tmp/gflow.json'):
+              s=line.strip()
+              if s.startswith('{') and s.endswith('}'):
+                  try:
+                      d=json.loads(s)
+                      p=d.get('video_path', p) or p
+                  except Exception:
+                      pass
+          print(p)
+          PY
+          )
+          test -n "$VIDEO" && test -f "$VIDEO"
           echo "video=$VIDEO" >> "$GITHUB_OUTPUT"
           echo "Generated: $VIDEO"
 

@@ -39,6 +39,7 @@ def main():
         "--duration", str(args.duration),
         "--resolution", cfg["resolution"],
         "--count", str(args.count),
+        "--browser-visibility", "headless",
     ]
     # gflow reads GFLOW_CLI_OUTPUT_DIR for where to write; --output json gives structured result when supported
     env = os.environ.copy()

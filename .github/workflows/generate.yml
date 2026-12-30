@@ -76,7 +76,7 @@ jobs:
       - name: Install system deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg jq
+          sudo apt-get install -y ffmpeg jq xvfb
 
       - name: Install uv + gflow-cli + deps
         run: |
@@ -127,7 +127,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$GFLOW_CLI_OUTPUT_DIR"
-          python scripts/generate_video.py \
+          xvfb-run -a python scripts/generate_video.py \
             --prompt "${{ steps.job.outputs.prompt }}" \
             --model "${{ steps.job.outputs.model }}" \
             --aspect "${{ steps.job.outputs.aspect }}" \

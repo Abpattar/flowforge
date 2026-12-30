@@ -1,0 +1,181 @@
+name: FlowForge - Generate & Publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "Job row id"
+        required: true
+        type: string
+      prompt:
+        description: "Video prompt"
+        required: true
+        type: string
+      title:
+        description: "YouTube title"
+        required: false
+        type: string
+      model:
+        description: "veo-lite | omni-720p | omni-360p"
+        required: false
+        default: "veo-lite"
+        type: string
+      aspect:
+        description: "16:9 | 9:16 | 1:1"
+        required: false
+        default: "16:9"
+        type: string
+      duration:
+        description: "seconds"
+        required: false
+        default: "8"
+        type: string
+      privacy:
+        description: "private | unlisted | public"
+        required: false
+        default: "private"
+        type: string
+  schedule:
+    - cron: "*/10 * * * *" # poll Sheet for queued jobs (backup trigger)
+
+concurrency:
+  group: flowforge-generate
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      JOB_ID: ${{ inputs.job_id || '' }}
+      PROMPT: ${{ inputs.prompt || '' }}
+      TITLE: ${{ inputs.title || '' }}
+      MODEL: ${{ inputs.model || 'veo-lite' }}
+      ASPECT: ${{ inputs.aspect || '16:9' }}
+      DURATION: ${{ inputs.duration || '8' }}
+      PRIVACY: ${{ inputs.privacy || 'private' }}
+      GFLOW_CLI_HOME: ${{ github.workspace }}/.gflow-home
+      GFLOW_CLI_OUTPUT_DIR: ${{ github.workspace }}/out
+      STATUS_WEBHOOK_URL: ${{ secrets.STATUS_WEBHOOK_URL }}
+      STATUS_WEBHOOK_SECRET: ${{ secrets.STATUS_WEBHOOK_SECRET }}
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install system deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg jq
+
+      - name: Install uv + gflow-cli + deps
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
+          uv tool install gflow-cli
+          uv tool run --from gflow-cli playwright install chromium
+          python -m pip install --upgrade pip
+          python -m pip install faster-whisper google-api-python-client google-auth google-auth-oauthlib pillow requests
+
+      - name: Restore Flow profile
+        env:
+          GFLOW_PROFILE_B64: ${{ secrets.GFLOW_PROFILE_B64 }}
+        run: |
+          if [ -z "$GFLOW_PROFILE_B64" ]; then echo "GFLOW_PROFILE_B64 secret missing" >&2; exit 1; fi
+          mkdir -p "$GFLOW_CLI_HOME"
+          echo "$GFLOW_PROFILE_B64" | base64 -d > /tmp/gflow-profile.tar.gz
+          tar -xzf /tmp/gflow-profile.tar.gz -C "$GFLOW_CLI_HOME" --strip-components=1 || tar -xzf /tmp/gflow-profile.tar.gz -C "$HOME"
+          # allow either layout: tar of ~/.gflow-cli or tar of .gflow-cli
+          if [ ! -d "$GFLOW_CLI_HOME" ] || [ -z "$(ls -A "$GFLOW_CLI_HOME" 2>/dev/null)" ]; then
+            mkdir -p "$GFLOW_CLI_HOME"
+            tar -xzf /tmp/gflow-profile.tar.gz -C "$HOME"
+          fi
+          echo "GFLOW_CLI_HOME=$GFLOW_CLI_HOME" >> "$GITHUB_ENV"
+          ls -la "$GFLOW_CLI_HOME" | head -20
+
+      - name: Resolve job (dispatch or poll Sheet)
+        id: job
+        env:
+          SHEET_CSV_URL: ${{ secrets.SHEET_CSV_URL }}
+        run: |
+          python scripts/resolve_job.py
+
+      - name: Mark GENERATING
+        if: steps.job.outputs.skip != 'true'
+        run: |
+          python scripts/notify_status.py --job-id "${{ steps.job.outputs.job_id }}" --status GENERATING --log-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+      - name: Generate video (Google Flow via gflow)
+        if: steps.job.outputs.skip != 'true'
+        id: gen
+        run: |
+          set -euo pipefail
+          mkdir -p "$GFLOW_CLI_OUTPUT_DIR"
+          python scripts/generate_video.py \
+            --prompt "${{ steps.job.outputs.prompt }}" \
+            --model "${{ steps.job.outputs.model }}" \
+            --aspect "${{ steps.job.outputs.aspect }}" \
+            --duration "${{ steps.job.outputs.duration }}" \
+            --out-dir "$GFLOW_CLI_OUTPUT_DIR" | tee /tmp/gflow.json
+          VIDEO=$(python -c "import json; d=json.load(open('/tmp/gflow.json')); print(d['video_path'])")
+          echo "video=$VIDEO" >> "$GITHUB_OUTPUT"
+          echo "Generated: $VIDEO"
+
+      - name: Mark CAPTIONING
+        if: steps.job.outputs.skip != 'true'
+        run: |
+          python scripts/notify_status.py --job-id "${{ steps.job.outputs.job_id }}" --status CAPTIONING
+
+      - name: Captions + thumbnail
+        if: steps.job.outputs.skip != 'true'
+        id: media
+        run: |
+          python scripts/make_captions.py --video "${{ steps.gen.outputs.video }}" --out-dir "$GFLOW_CLI_OUTPUT_DIR"
+          python scripts/make_thumbnail.py --video "${{ steps.gen.outputs.video }}" --title "${{ steps.job.outputs.title }}" --out "$GFLOW_CLI_OUTPUT_DIR/thumbnail.jpg"
+          echo "srt=$GFLOW_CLI_OUTPUT_DIR/captions.srt" >> "$GITHUB_OUTPUT"
+          echo "thumb=$GFLOW_CLI_OUTPUT_DIR/thumbnail.jpg" >> "$GITHUB_OUTPUT"
+
+      - name: Mark UPLOADING
+        if: steps.job.outputs.skip != 'true'
+        run: |
+          python scripts/notify_status.py --job-id "${{ steps.job.outputs.job_id }}" --status UPLOADING
+
+      - name: Upload to YouTube
+        if: steps.job.outputs.skip != 'true'
+        id: yt
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+        run: |
+          python scripts/youtube_upload.py \
+            --video "${{ steps.gen.outputs.video }}" \
+            --title "${{ steps.job.outputs.title }}" \
+            --description "${{ steps.job.outputs.prompt }}" \
+            --tags "flowforge,ai,google-flow" \
+            --privacy "${{ steps.job.outputs.privacy }}" \
+            --thumbnail "${{ steps.media.outputs.thumb }}" \
+            --captions "${{ steps.media.outputs.srt }}" | tee /tmp/yt.json
+          URL=$(python -c "import json; print(json.load(open('/tmp/yt.json'))['url'])")
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+
+      - name: Mark DONE
+        if: steps.job.outputs.skip != 'true'
+        run: |
+          python scripts/notify_status.py --job-id "${{ steps.job.outputs.job_id }}" --status DONE --youtube-url "${{ steps.yt.outputs.url }}" --log-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+      - name: Mark FAILED
+        if: failure() && steps.job.outputs.skip != 'true'
+        run: |
+          python scripts/notify_status.py --job-id "${{ steps.job.outputs.job_id }}" --status FAILED --log-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" --error "Workflow failed. See logs."

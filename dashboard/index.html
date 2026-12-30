@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FlowForge — Prompt to YouTube</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="bg-grid"></div>
+  <main class="shell">
+    <header class="hero">
+      <p class="eyebrow">AUTOMATION CONSOLE</p>
+      <h1>Flow<span>Forge</span></h1>
+      <p class="lede">Give a prompt. Flow makes the video. Captions + thumbnail + YouTube — automatic. Watch it work.</p>
+    </header>
+
+    <section class="panel compose">
+      <div class="panel-head">
+        <h2>New video</h2>
+        <p class="muted">Your only manual step.</p>
+      </div>
+      <form id="createForm" class="form">
+        <label class="field full">
+          <span>Prompt</span>
+          <textarea id="prompt" rows="4" placeholder="A cinematic drone shot over a neon-lit Tokyo at night, rain reflections, 35mm film look..." required></textarea>
+        </label>
+        <label class="field">
+          <span>Title (YouTube)</span>
+          <input id="title" type="text" placeholder="Auto from prompt if empty" />
+        </label>
+        <label class="field">
+          <span>Model</span>
+          <select id="model">
+            <option value="veo-lite" data-credits="10">Veo 3.1 Lite — 8s 720p (10 credits) [default]</option>
+            <option value="omni-720p" data-credits="24">Omni 1.2 Flash — 8s 720p (3 cr/sec ≈ 24)</option>
+            <option value="omni-360p" data-credits="8">Omni 1.2 Flash — 8s 360p (1 cr/sec ≈ 8)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Aspect</span>
+          <select id="aspect">
+            <option value="16:9">16:9 (landscape)</option>
+            <option value="9:16">9:16 (shorts)</option>
+            <option value="1:1">1:1 (square)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Duration (sec)</span>
+          <select id="duration">
+            <option value="4">4</option>
+            <option value="6">6</option>
+            <option value="8" selected>8</option>
+            <option value="10">10 (Omni only)</option>
+            <option value="15">15 (Omni only)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Privacy</span>
+          <select id="privacy">
+            <option value="private" selected>Private</option>
+            <option value="unlisted">Unlisted</option>
+            <option value="public">Public</option>
+          </select>
+        </label>
+        <div class="actions full">
+          <div class="estimate" id="estimate">Est. ~10 credits (Pro: 1000/mo + 50/day)</div>
+          <button type="submit" class="btn primary" id="submitBtn">
+            <span class="dot"></span>Automate
+          </button>
+        </div>
+        <p id="formMsg" class="msg full"></p>
+      </form>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head row">
+        <div>
+          <h2>Jobs</h2>
+          <p class="muted">Live status. Refreshes every 15s.</p>
+        </div>
+        <div class="row gap">
+          <span id="conn" class="pill">not connected</span>
+          <button class="btn ghost" id="refreshBtn">Refresh</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="jobs">
+          <thead>
+            <tr>
+              <th>Status</th>
+              <th>Prompt / Title</th>
+              <th>Model</th>
+              <th>Credits</th>
+              <th>Output</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="jobsBody">
+            <tr><td colspan="6" class="empty">No jobs yet. Submit a prompt above.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer class="foot">
+      <p>FlowForge runs on GitHub Actions + Google Flow (gflow-cli) + YouTube Data API. No server. Your Pro credits power generation.</p>
+    </footer>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+{
+  "default": "veo-lite",
+  "models": {
+    "veo-lite": {
+      "label": "Veo 3.1 Lite (fast, cheap)",
+      "gflow_model": "veo-lite",
+      "durations": [4, 6, 8],
+      "default_duration": 8,
+      "resolutions": ["720p"],
+      "default_resolution": "720p",
+      "credits_per_clip": 10,
+      "notes": "10 credits per 4/6/8s clip (5 on Ultra). Best for volume."
+    },
+    "omni-720p": {
+      "label": "Omni 1.2 Flash 720p",
+      "gflow_model": "omni-1.2-flash",
+      "durations": [3,4,5,6,7,8,9,10,11,12,13,14,15],
+      "default_duration": 8,
+      "resolutions": ["720p"],
+      "default_resolution": "720p",
+      "credits_per_second": 3,
+      "notes": "3 credits/sec at 720p. 8s = 24 credits."
+    },
+    "omni-360p": {
+      "label": "Omni 1.2 Flash 360p (cheapest)",
+      "gflow_model": "omni-1.2-flash",
+      "durations": [3,4,5,6,7,8,9,10,11,12,13,14,15],
+      "default_duration": 8,
+      "resolutions": ["360p"],
+      "default_resolution": "360p",
+      "credits_per_second": 1,
+      "notes": "1 credit/sec at 360p. 8s = 8 credits."
+    }
+  },
+  "aspects": ["16:9", "9:16", "1:1"]
+}

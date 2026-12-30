@@ -6,5 +6,5 @@ window.FLOWFORGE_CONFIG = {
   // (File -> Share -> Publish to web -> select 'jobs' tab -> CSV)
   SHEET_CSV_URL: "",
   // GitHub repo "owner/repo" for log links (optional display)
-  GH_REPO: ""
+  GH_REPO: "Abpattar/flowforge"
 };

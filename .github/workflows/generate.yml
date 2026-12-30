@@ -86,7 +86,7 @@ jobs:
           uv tool install gflow-cli
           uv tool run --from gflow-cli playwright install chromium
           python -m pip install --upgrade pip
-          python -m pip install faster-whisper google-api-python-client google-auth google-auth-oauthlib pillow requests
+          python -m pip install "faster-whisper==1.0.3" "av<14" google-api-python-client google-auth google-auth-oauthlib pillow requests
 
       - name: Restore Flow profile
         env:

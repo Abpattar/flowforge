@@ -4,7 +4,7 @@ window.FLOWFORGE_CONFIG = {
   WEB_APP_URL: "",
   // Optional: published CSV of the Sheet "jobs" tab for read-only listing without the web app.
   // (File -> Share -> Publish to web -> select 'jobs' tab -> CSV)
-  SHEET_CSV_URL: "",
+  SHEET_CSV_URL: "https://docs.google.com/spreadsheets/d/e/2PACX-1vSs1a-WP86l-Un_TcZxqjGM9crLq5E7Jb8kCruXD4kdwTGkI0Xz1I4RKb0AeYy1bMCOgjO0q-LSofqZ/pub?output=csv",
   // GitHub repo "owner/repo" for log links (optional display)
   GH_REPO: "Abpattar/flowforge"
 };

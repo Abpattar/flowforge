@@ -95,14 +95,19 @@ jobs:
           if [ -z "$GFLOW_PROFILE_B64" ]; then echo "GFLOW_PROFILE_B64 secret missing" >&2; exit 1; fi
           mkdir -p "$GFLOW_CLI_HOME"
           echo "$GFLOW_PROFILE_B64" | base64 -d > /tmp/gflow-profile.tar.gz
-          tar -xzf /tmp/gflow-profile.tar.gz -C "$GFLOW_CLI_HOME" --strip-components=1 || tar -xzf /tmp/gflow-profile.tar.gz -C "$HOME"
-          # allow either layout: tar of ~/.gflow-cli or tar of .gflow-cli
-          if [ ! -d "$GFLOW_CLI_HOME" ] || [ -z "$(ls -A "$GFLOW_CLI_HOME" 2>/dev/null)" ]; then
-            mkdir -p "$GFLOW_CLI_HOME"
-            tar -xzf /tmp/gflow-profile.tar.gz -C "$HOME"
+          # tar may contain gflow-cli/... (real home layout) or .gflow-cli/...
+          tar -xzf /tmp/gflow-profile.tar.gz -C "$GFLOW_CLI_HOME" --strip-components=1 || true
+          # if profile landed in home default location instead, copy it over
+          if [ -d "$HOME/.local/share/gflow-cli" ] && [ -z "$(ls -A "$GFLOW_CLI_HOME" 2>/dev/null)" ]; then
+            cp -r "$HOME/.local/share/gflow-cli/." "$GFLOW_CLI_HOME/"
           fi
+          # also mirror to default location gflow may probe
+          mkdir -p "$HOME/.local/share/gflow-cli"
+          cp -r "$GFLOW_CLI_HOME/." "$HOME/.local/share/gflow-cli/" 2>/dev/null || true
           echo "GFLOW_CLI_HOME=$GFLOW_CLI_HOME" >> "$GITHUB_ENV"
+          echo "=== profile ==="
           ls -la "$GFLOW_CLI_HOME" | head -20
+          find "$GFLOW_CLI_HOME" -maxdepth 3 -type d | head -20
 
       - name: Resolve job (dispatch or poll Sheet)
         id: job

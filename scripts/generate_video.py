@@ -18,6 +18,34 @@ def newest_mp4(root):
     return max(files, key=os.path.getmtime) if files else None
 
 
+def run_gflow(cmd, env, out_dir, before):
+    print("RUN:", " ".join(cmd), flush=True)
+    proc = subprocess.run(cmd, env=env, text=True, capture_output=True)
+    if proc.stdout:
+        print(proc.stdout)
+    if proc.returncode != 0 and proc.stderr:
+        print(proc.stderr, file=sys.stderr)
+    # prefer parsing JSON stdout if present
+    video = None
+    for line in (proc.stdout or "").splitlines()[::-1]:
+        line = line.strip()
+        if line.startswith("{") and line.endswith("}"):
+            try:
+                d = json.loads(line)
+                video = d.get("video_path") or d.get("path") or d.get("output")
+                if not video and isinstance(d.get("files"), list) and d["files"]:
+                    video = d["files"][0]
+            except Exception:
+                pass
+            if video:
+                break
+    if not video:
+        after = set(glob.glob(os.path.join(out_dir, "**", "*.mp4"), recursive=True))
+        new = list(after - before)
+        video = max(new, key=os.path.getmtime) if new else newest_mp4(out_dir)
+    return proc, video
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--prompt", required=True)
@@ -29,53 +57,50 @@ def main():
     args = p.parse_args()
 
     os.makedirs(args.out_dir, exist_ok=True)
-    before = set(glob.glob(os.path.join(args.out_dir, "**", "*.mp4"), recursive=True))
     cfg = MODEL_MAP.get(args.model, MODEL_MAP["veo-lite"])
 
-    cmd = [
-        "gflow", "video", "t2v", args.prompt,
-        "--model", cfg["model"],
-        "--aspect", args.aspect,
-        "--duration", str(args.duration),
-        "--resolution", cfg["resolution"],
-        "--count", str(args.count),
-        "--browser-visibility", "headless",
-    ]
-    # gflow reads GFLOW_CLI_OUTPUT_DIR for where to write; --output json gives structured result when supported
+    base = ["gflow", "video", "t2v", args.prompt, "--model", cfg["model"], "--aspect", args.aspect, "--count", str(args.count), "--browser-visibility", "headless"]
     env = os.environ.copy()
     env["GFLOW_CLI_OUTPUT_DIR"] = os.path.abspath(args.out_dir)
 
-    print("RUN:", " ".join(cmd), flush=True)
-    proc = subprocess.run(cmd, env=env, text=True, capture_output=True)
-    print(proc.stdout)
-    if proc.returncode != 0:
-        print(proc.stderr, file=sys.stderr)
-        # some gflow versions print result to stdout even on nonzero; still try to locate output
-        # but surface the error
-    # prefer parsing JSON stdout if present
+    attempts = [
+        base + ["--duration", str(args.duration), "--resolution", cfg["resolution"]],
+        base + ["--resolution", cfg["resolution"]],
+        base + ["--duration", str(args.duration)],
+        base,
+    ]
+
+    seen = set()
+    last_proc = None
     video = None
-    for line in (proc.stdout or "").splitlines()[::-1]:
-        line = line.strip()
-        if line.startswith("{") and line.endswith("}"):
-            try:
-                d = json.loads(line)
-                # try common shapes
-                video = d.get("video_path") or d.get("path") or d.get("output")
-                if not video and isinstance(d.get("files"), list) and d["files"]:
-                    video = d["files"][0]
-            except Exception:
-                pass
-            if video:
-                break
-    if not video:
-        after = set(glob.glob(os.path.join(args.out_dir, "**", "*.mp4"), recursive=True))
-        new = list(after - before)
-        video = max(new, key=os.path.getmtime) if new else newest_mp4(args.out_dir)
+    for cmd in attempts:
+        key = tuple(cmd)
+        if key in seen:
+            continue
+        seen.add(key)
+        before = set(glob.glob(os.path.join(args.out_dir, "**", "*.mp4"), recursive=True))
+        proc, video = run_gflow(cmd, env, args.out_dir, before)
+        last_proc = proc
+        if video and os.path.exists(video):
+            break
+        err = ((proc.stdout or "") + "\n" + (proc.stderr or "")).lower()
+        retryable = proc.returncode != 0 and any(s in err for s in [
+            "no duration control", "duration control offering", "no resolution row",
+            "resolution", "configuration error", "requested flow ui mode unavailable",
+            "browser sandbox unavailable", "headless",
+        ])
+        if not retryable:
+            # one generic fallback: try plain command once more
+            if cmd != base:
+                continue
+            break
 
     if not video or not os.path.exists(video):
-        print("ERROR: no output video found. gflow rc=" + str(proc.returncode), file=sys.stderr)
-        print(proc.stderr, file=sys.stderr)
-        sys.exit(proc.returncode or 2)
+        rc = last_proc.returncode if last_proc else 2
+        print("ERROR: no output video found. gflow rc=" + str(rc), file=sys.stderr)
+        if last_proc and last_proc.stderr:
+            print(last_proc.stderr, file=sys.stderr)
+        sys.exit(rc or 2)
 
     result = {
         "video_path": os.path.abspath(video),
